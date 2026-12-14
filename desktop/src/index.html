@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mexo Browser</title>
+<style>
+  :root { --bg:#171a21; --bar:#1f232e; --panel:#262b38; --text:#f2f4f8; --muted:#9aa3b2;
+          --accent:#db2777; --accent2:#7c3aed; --border:#333a4a; }
+  body.light { --bg:#f4f5f8; --bar:#ffffff; --panel:#ffffff; --text:#171a21; --muted:#5b6472; --border:#dde1e8; }
+  * { box-sizing:border-box; font-family:"Segoe UI", system-ui, -apple-system, sans-serif; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); overflow:hidden; }
+  #tabs { display:flex; align-items:flex-end; gap:4px; padding:8px 10px 0; background:var(--bg); }
+  .tab { display:flex; align-items:center; gap:8px; max-width:220px; padding:8px 12px;
+         background:var(--panel); border:1px solid var(--border); border-bottom:none;
+         border-radius:12px 12px 0 0; cursor:pointer; font-size:13px; color:var(--muted); }
+  .tab.active { background:var(--bar); color:var(--text); }
+  .tab .t { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tab .x { border:none; background:none; color:inherit; cursor:pointer; font-size:14px; padding:0 2px; }
+  #newTab { border:none; background:var(--panel); color:var(--text); width:32px; height:32px;
+            border-radius:50%; font-size:18px; cursor:pointer; margin-bottom:4px; }
+  #toolbar { display:flex; align-items:center; gap:8px; padding:10px; background:var(--bar);
+             border-bottom:1px solid var(--border); }
+  .btn { border:none; background:var(--panel); color:var(--text); width:36px; height:36px;
+         border-radius:50%; font-size:16px; cursor:pointer; flex:0 0 auto; }
+  .btn:hover { outline:2px solid var(--accent); }
+  .btn:disabled { opacity:.35; cursor:default; outline:none; }
+  #address { flex:1; height:40px; border:1px solid var(--border); border-radius:20px;
+             background:var(--panel); color:var(--text); padding:0 18px; font-size:14px; outline:none; }
+  #address:focus { border-color:var(--accent); }
+  #shield { font-size:12px; color:var(--muted); white-space:nowrap; }
+  #viewWrap { position:absolute; top:104px; left:0; right:0; bottom:0; }
+  webview { position:absolute; inset:0; width:100%; height:100%; background:#fff; }
+  #home { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
+          justify-content:center; gap:22px; background:var(--bg); z-index:2; }
+  #home .logo { font-size:64px; font-weight:800; letter-spacing:1px;
+    background:linear-gradient(90deg,var(--accent2),var(--accent));
+    -webkit-background-clip:text; background-clip:text; color:transparent; }
+  #home .tag { color:var(--muted); margin-top:-14px; }
+  #homeSearch { width:min(620px,86vw); height:52px; border-radius:26px; border:1px solid var(--border);
+    background:var(--panel); color:var(--text); padding:0 24px; font-size:16px; outline:none; }
+  #shortcuts { display:flex; gap:14px; flex-wrap:wrap; justify-content:center; max-width:760px; }
+  .sc { width:92px; padding:14px 6px; text-align:center; background:var(--panel);
+        border:1px solid var(--border); border-radius:16px; cursor:pointer; font-size:13px; }
+  .sc b { display:block; font-size:22px; margin-bottom:6px; }
+  .menu { position:absolute; top:100px; right:12px; width:300px; background:var(--panel);
+          border:1px solid var(--border); border-radius:16px; padding:10px; z-index:5;
+          box-shadow:0 18px 50px rgba(0,0,0,.35); display:none; max-height:70vh; overflow:auto; }
+  .menu.open { display:block; }
+  .menu h3 { margin:8px 10px; font-size:13px; color:var(--muted); text-transform:uppercase; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:10px;
+         padding:10px; border-radius:10px; cursor:pointer; font-size:14px; }
+  .row:hover { background:var(--bar); }
+  .row small { color:var(--muted); display:block; white-space:nowrap; overflow:hidden;
+               text-overflow:ellipsis; max-width:230px; }
+  select { background:var(--bar); color:var(--text); border:1px solid var(--border);
+           border-radius:8px; padding:6px; }
+  #findBar { position:absolute; top:112px; right:16px; z-index:6; display:none; gap:6px;
+             background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:8px; }
+  #findBar.open { display:flex; }
+  #findInput { border:none; background:var(--bar); color:var(--text); border-radius:8px; padding:8px; outline:none; }
+  #privateBadge { display:none; background:var(--accent); color:#fff; font-size:11px;
+                  padding:3px 9px; border-radius:10px; font-weight:700; }
+  body.private #privateBadge { display:inline-block; }
+</style>
+</head>
+<body>
+  <div id="tabs"></div>
+  <div id="toolbar">
+    <button class="btn" id="back" title="Back">&#8592;</button>
+    <button class="btn" id="forward" title="Forward">&#8594;</button>
+    <button class="btn" id="reload" title="Reload">&#8635;</button>
+    <button class="btn" id="homeBtn" title="Home">&#8962;</button>
+    <input id="address" placeholder="Search or type a web address" spellcheck="false">
+    <span id="privateBadge">PRIVATE</span>
+    <span id="shield" title="Ads and trackers blocked">&#128737; 0</span>
+    <button class="btn" id="star" title="Bookmark this page">&#9734;</button>
+    <button class="btn" id="menuBtn" title="Menu">&#8942;</button>
+  </div>
+
+  <div id="viewWrap">
+    <div id="home">
+      <div class="logo">Mexo</div>
+      <div class="tag">Fast, private browsing</div>
+      <input id="homeSearch" placeholder="Search the web" spellcheck="false">
+      <div id="shortcuts"></div>
+    </div>
+  </div>
+
+  <div id="findBar">
+    <input id="findInput" placeholder="Find in page">
+    <button class="btn" id="findNext">&#8595;</button>
+    <button class="btn" id="findClose">&#10005;</button>
+  </div>
+
+  <div class="menu" id="menu"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const isPrivate = new URLSearchParams(location.search).get('private') === '1';
+if (isPrivate) document.body.classList.add('private');
+
+const ENGINES = {
+  DuckDuckGo: 'https://duckduckgo.com/?q=',
+  Google: 'https://www.google.com/search?q=',
+  Bing: 'https://www.bing.com/search?q=',
+  Brave: 'https://search.brave.com/search?q='
+};
+const SHORTCUTS = [
+  ['YouTube', 'https://www.youtube.com', 'Y'], ['Google', 'https://www.google.com', 'G'],
+  ['GitHub', 'https://github.com', 'GH'], ['Telegram', 'https://web.telegram.org', 'T'],
+  ['Wikipedia', 'https://en.wikipedia.org', 'W'], ['Reddit', 'https://www.reddit.com', 'R']
+];
+
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('mexo.' + k)) ?? d; } catch (_) { return d; } },
+  set(k, v) { if (!isPrivate) localStorage.setItem('mexo.' + k, JSON.stringify(v)); }
+};
+let settings = Object.assign({ engine: 'DuckDuckGo', blocking: true, light: false }, store.get('settings', {}));
+let bookmarks = store.get('bookmarks', []);
+let history = store.get('history', []);
+document.body.classList.toggle('light', !!settings.light);
+window.mexo.setBlocking(settings.blocking);
+
+let tabs = [], activeId = null, nextId = 1;
+
+function saveSettings() { store.set('settings', settings); }
+function activeTab() { return tabs.find(t => t.id === activeId); }
+
+function normalizeInput(text) {
+  const q = text.trim();
+  if (!q) return null;
+  if (/^https?:\/\//i.test(q)) return q;
+  if (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(q) && !q.includes(' ')) return 'https://' + q;
+  return ENGINES[settings.engine] + encodeURIComponent(q);
+}
+
+function createTab(url) {
+  const id = nextId++;
+  const view = document.createElement('webview');
+  view.setAttribute('allowpopups', '');
+  if (isPrivate) view.setAttribute('partition', 'mexo-private');
+  view.style.display = 'none';
+  $('viewWrap').appendChild(view);
+  const tab = { id, view, title: 'New Tab', url: '', home: true };
+  tabs.push(tab);
+
+  view.addEventListener('did-navigate', (e) => onNavigate(tab, e.url));
+  view.addEventListener('did-navigate-in-page', (e) => { if (e.isMainFrame) onNavigate(tab, e.url); });
+  view.addEventListener('page-title-updated', (e) => { tab.title = e.title || tab.url; renderTabs(); });
+  view.addEventListener('new-window', (e) => { e.preventDefault(); createTab(e.url); });
+  view.addEventListener('did-start-loading', () => { if (tab.id === activeId) $('reload').innerHTML = '&#10005;'; });
+  view.addEventListener('did-stop-loading', () => { if (tab.id === activeId) { $('reload').innerHTML = '&#8635;'; syncToolbar(); } });
+
+  activate(id);
+  if (url) navigate(tab, url);
+  return tab;
+}
+
+function onNavigate(tab, url) {
+  if (!url || url === 'about:blank') return;
+  tab.url = url; tab.home = false;
+  if (!isPrivate) {
+    history = [{ title: tab.title, url, at: Date.now() },
+      ...history.filter(h => h.url !== url)].slice(0, 300);
+    store.set('history', history);
+  }
+  if (tab.id === activeId) { $('home').style.display = 'none'; syncToolbar(); }
+  renderTabs();
+}
+
+function navigate(tab, text) {
+  const url = normalizeInput(text);
+  if (!url) return;
+  tab.home = false;
+  $('home').style.display = 'none';
+  tab.view.src = url;
+  tab.url = url;
+  syncToolbar(); renderTabs();
+}
+
+function activate(id) {
+  activeId = id;
+  for (const t of tabs) t.view.style.display = t.id === id ? 'block' : 'none';
+  const tab = activeTab();
+  $('home').style.display = tab && tab.home ? 'flex' : 'none';
+  renderTabs(); syncToolbar();
+}
+
+function closeTab(id) {
+  const i = tabs.findIndex(t => t.id === id);
+  if (i < 0) return;
+  tabs[i].view.remove();
+  tabs.splice(i, 1);
+  if (!tabs.length) { createTab(); return; }
+  if (activeId === id) activate(tabs[Math.max(0, i - 1)].id); else renderTabs();
+}
+
+function renderTabs() {
+  const bar = $('tabs');
+  bar.innerHTML = '';
+  for (const t of tabs) {
+    const el = document.createElement('div');
+    el.className = 'tab' + (t.id === activeId ? ' active' : '');
+    el.innerHTML = '<span class="t"></span><button class="x">&#10005;</button>';
+    el.querySelector('.t').textContent = t.home ? 'New Tab' : (t.title || t.url || 'New Tab');
+    el.onclick = () => activate(t.id);
+    el.querySelector('.x').onclick = (e) => { e.stopPropagation(); closeTab(t.id); };
+    bar.appendChild(el);
+  }
+  const plus = document.createElement('button');
+  plus.id = 'newTab'; plus.textContent = '+'; plus.title = 'New tab';
+  plus.onclick = () => createTab();
+  bar.appendChild(plus);
+}
+
+function syncToolbar() {
+  const tab = activeTab();
+  if (!tab) return;
+  $('address').value = tab.home ? '' : tab.url;
+  try { $('back').disabled = !tab.view.canGoBack(); } catch (_) { $('back').disabled = true; }
+  try { $('forward').disabled = !tab.view.canGoForward(); } catch (_) { $('forward').disabled = true; }
+  $('star').innerHTML = bookmarks.some(b => b.url === tab.url) ? '&#9733;' : '&#9734;';
+}
+
+$('address').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') navigate(activeTab(), $('address').value);
+});
+$('homeSearch').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') navigate(activeTab(), $('homeSearch').value);
+});
+$('back').onclick = () => activeTab().view.goBack();
+$('forward').onclick = () => activeTab().view.goForward();
+$('reload').onclick = () => { const t = activeTab(); if (!t.home) t.view.reload(); };
+$('homeBtn').onclick = () => { const t = activeTab(); t.home = true; t.title = 'New Tab'; activate(t.id); };
+$('star').onclick = () => {
+  const t = activeTab();
+  if (!t.url) return;
+  if (bookmarks.some(b => b.url === t.url)) bookmarks = bookmarks.filter(b => b.url !== t.url);
+  else bookmarks.unshift({ title: t.title || t.url, url: t.url });
+  store.set('bookmarks', bookmarks); syncToolbar();
+};
+
+for (const [name, url, letter] of SHORTCUTS) {
+  const el = document.createElement('div');
+  el.className = 'sc';
+  el.innerHTML = '<b></b><span></span>';
+  el.querySelector('b').textContent = letter;
+  el.querySelector('span').textContent = name;
+  el.onclick = () => navigate(activeTab(), url);
+  $('shortcuts').appendChild(el);
+}
+
+// ---- Menu / settings / library ----
+function row(label, sub, onclick) {
+  const el = document.createElement('div');
+  el.className = 'row';
+  el.innerHTML = '<span></span>';
+  el.firstChild.textContent = label;
+  if (sub) { const s = document.createElement('small'); s.textContent = sub; el.firstChild.appendChild(s); }
+  if (onclick) el.onclick = onclick;
+  return el;
+}
+
+function renderMenu() {
+  const menu = $('menu');
+  menu.innerHTML = '';
+  const add = (el) => menu.appendChild(el);
+  const head = (t) => { const h = document.createElement('h3'); h.textContent = t; add(h); };
+
+  head('Mexo Browser');
+  add(row('New tab', null, () => { createTab(); menu.classList.remove('open'); }));
+  add(row('New private window', null, () => { window.mexo.newPrivateWindow(); menu.classList.remove('open'); }));
+  add(row('Find in page', null, () => { $('findBar').classList.add('open'); $('findInput').focus(); menu.classList.remove('open'); }));
+  add(row('Zoom in', null, () => zoom(0.1)));
+  add(row('Zoom out', null, () => zoom(-0.1)));
+
+  head('Settings');
+  const engineRow = row('Search engine');
+  const sel = document.createElement('select');
+  for (const name of Object.keys(ENGINES)) {
+    const o = document.createElement('option'); o.textContent = name; o.value = name;
+    if (name === settings.engine) o.selected = true;
+    sel.appendChild(o);
+  }
+  sel.onchange = () => { settings.engine = sel.value; saveSettings(); };
+  engineRow.appendChild(sel); add(engineRow);
+
+  const blockRow = row('Block ads and trackers');
+  const blockBox = document.createElement('input');
+  blockBox.type = 'checkbox'; blockBox.checked = settings.blocking;
+  blockBox.onchange = () => { settings.blocking = blockBox.checked; saveSettings(); window.mexo.setBlocking(blockBox.checked); };
+  blockRow.appendChild(blockBox); add(blockRow);
+
+  const themeRow = row('Light theme');
+  const themeBox = document.createElement('input');
+  themeBox.type = 'checkbox'; themeBox.checked = settings.light;
+  themeBox.onchange = () => { settings.light = themeBox.checked; saveSettings(); document.body.classList.toggle('light', themeBox.checked); };
+  themeRow.appendChild(themeBox); add(themeRow);
+
+  add(row('Clear browsing data', 'History and bookmarks on this device', () => {
+    history = []; bookmarks = []; store.set('history', []); store.set('bookmarks', []);
+    renderMenu(); syncToolbar();
+  }));
+
+  head('Bookmarks');
+  if (!bookmarks.length) add(row('No bookmarks yet', 'Tap the star to save a page'));
+  for (const b of bookmarks.slice(0, 20)) add(row(b.title, b.url, () => { createTab(b.url); menu.classList.remove('open'); }));
+
+  head('History');
+  if (!history.length) add(row(isPrivate ? 'Private window: nothing is saved' : 'No history yet'));
+  for (const h of history.slice(0, 20)) add(row(h.title || h.url, h.url, () => { createTab(h.url); menu.classList.remove('open'); }));
+
+  head('Developer');
+  add(row('Developer • Telegram: @mexopro', 'https://t.me/mexopro',
+    () => window.mexo.openExternal('https://t.me/mexopro')));
+  add(row('About Mexo Browser', 'Version 1.0.0', () => window.mexo.about()));
+}
+
+function zoom(delta) {
+  const t = activeTab();
+  try { t.view.setZoomFactor(Math.min(3, Math.max(0.25, t.view.getZoomFactor() + delta))); } catch (_) {}
+}
+
+$('menuBtn').onclick = (e) => { e.stopPropagation(); renderMenu(); $('menu').classList.toggle('open'); };
+document.addEventListener('click', (e) => { if (!$('menu').contains(e.target)) $('menu').classList.remove('open'); });
+
+$('findInput').addEventListener('input', () => {
+  const q = $('findInput').value;
+  if (q) activeTab().view.findInPage(q); else activeTab().view.stopFindInPage('clearSelection');
+});
+$('findNext').onclick = () => activeTab().view.findInPage($('findInput').value, { findNext: true });
+$('findClose').onclick = () => { $('findBar').classList.remove('open'); activeTab().view.stopFindInPage('clearSelection'); };
+
+window.mexo.onCommand((channel, arg) => {
+  if (channel === 'mexo:new-tab') createTab();
+  else if (channel === 'mexo:close-tab') closeTab(activeId);
+  else if (channel === 'mexo:find') { $('findBar').classList.add('open'); $('findInput').focus(); }
+  else if (channel === 'mexo:reload') $('reload').click();
+  else if (channel === 'mexo:focus-address') { $('address').focus(); $('address').select(); }
+  else if (channel === 'mexo:open-tab' && arg) createTab(arg);
+});
+
+setInterval(async () => { $('shield').innerHTML = '&#128737; ' + await window.mexo.blockedCount(); }, 3000);
+
+createTab();
+</script>
+</body>
+</html>

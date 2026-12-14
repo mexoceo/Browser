@@ -1,0 +1,9 @@
+node_modules/
+desktop/dist/
+desktop/build/icon.png
+android/app/build/
+android/build/
+android/.gradle/
+android/release.keystore
+android/local.properties
+*.apk

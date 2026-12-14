@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Quetta-style clean surfaces (dark) -->
+    <color name="app_bg">#000000</color>
+    <color name="card_bg">#1E1E21</color>
+    <color name="bar_bg">#000000</color>
+    <color name="field_bg">#26262A</color>
+    <color name="default_btn_bg">#3A1A20</color>
+</resources>
