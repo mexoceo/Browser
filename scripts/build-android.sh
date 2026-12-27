@@ -33,6 +33,12 @@ export RANLIB_aarch64_linux_android="$TOOLCHAIN/llvm-ranlib"
 
 rustup target add "$TARGET"
 
+# V8 from source for Android: the v8 build script panics on a missing
+# gn_out/obj/icudtl.dat (ICU language data is not produced for this
+# cross target), so build V8 without i18n/Intl support on Android.
+export V8_FROM_SOURCE="${V8_FROM_SOURCE:-1}"
+export GN_ARGS="${GN_ARGS:-} v8_enable_i18n_support=false"
+
 # Render ON (screenshots/screencast), stealth + WebGL OFF for Android.
 cargo build --release -j "${CARGO_BUILD_JOBS:-2}" \
   -p obscura-cli --bins --features render --target "$TARGET"
