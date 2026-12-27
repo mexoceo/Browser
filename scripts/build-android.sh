@@ -14,7 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-./scripts/decode-fonts.sh
+bash scripts/decode-fonts.sh
 
 : "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to your Android NDK directory}"
 API=26
