@@ -33,11 +33,27 @@ export RANLIB_aarch64_linux_android="$TOOLCHAIN/llvm-ranlib"
 
 rustup target add "$TARGET"
 
-# V8 from source for Android: the v8 build script panics on a missing
-# gn_out/obj/icudtl.dat (ICU language data is not produced for this
-# cross target), so build V8 without i18n/Intl support on Android.
+# V8 from source for Android. NOTE: do NOT disable i18n here
+# (v8_enable_i18n_support=false broke the inspector protocol
+# generation in CI).
 export V8_FROM_SOURCE="${V8_FROM_SOURCE:-1}"
-export GN_ARGS="${GN_ARGS:-} v8_enable_i18n_support=false"
+
+# The crates.io v8 package excludes third_party/icu/android/ and
+# third_party/icu/common/icudtl.dat (its Cargo.toml `exclude` list),
+# but the ICU GN rules copy android/icudtl.dat for Android targets,
+# so the build dies on the missing file. The same package does ship
+# flutter_desktop/icudtl.dat (same little-endian ICU data format,
+# trimmed locales). Seed it into the excluded locations before
+# building. Registry sources are read-only, so chmod first.
+cargo fetch --locked 2>/dev/null || cargo fetch
+for icu in "$HOME"/.cargo/registry/src/*/v8-*/third_party/icu; do
+  [ -f "$icu/flutter_desktop/icudtl.dat" ] || continue
+  chmod -R u+w "$icu" 2>/dev/null || true
+  mkdir -p "$icu/android" "$icu/common"
+  cp -f "$icu/flutter_desktop/icudtl.dat" "$icu/android/icudtl.dat"
+  cp -f "$icu/flutter_desktop/icudtl.dat" "$icu/common/icudtl.dat"
+  echo "Seeded icudtl.dat into $icu/android and $icu/common"
+done
 
 # Render ON (screenshots/screencast), stealth + WebGL OFF for Android.
 cargo build --release -j "${CARGO_BUILD_JOBS:-2}" \
