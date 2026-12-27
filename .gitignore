@@ -1,9 +1,17 @@
-node_modules/
-desktop/dist/
-desktop/build/icon.png
-android/app/build/
-android/build/
-android/.gradle/
-android/release.keystore
-android/local.properties
-*.apk
+target/
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# decoded fonts (stored as .b64 in repo)
+*.ttf
+!*.ttf.b64
+android-app/app/src/main/jniLibs/
+android-app/app/build/
+android-app/build/
+.gradle/
+local.properties

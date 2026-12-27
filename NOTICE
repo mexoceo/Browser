@@ -1,0 +1,14 @@
+Mexo Browser
+Copyright (c) 2026 Mexo
+
+Mexo Browser is built by Mexo on the Obscura browser engine
+(https://github.com/h4ckf0r0day/obscura, version 0.2.9), created by
+h4ckf0r0day and contributors.
+
+Obscura is licensed under the Apache License, Version 2.0. A copy of the
+license is in the LICENSE file in this repository. Internal engine crates
+keep their original obscura-* names; the product, binaries and Android app
+are Mexo Browser.
+
+Bundled fonts (Liberation, Noto) remain under their own licenses;
+see crates/obscura-render/assets/FONT-PROVENANCE.md.

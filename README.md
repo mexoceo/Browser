@@ -1,83 +1,72 @@
 # Mexo Browser
 
-**Fast, private browsing for Android, Windows and macOS — by Mexo.**
+**Created by Mexo** — Developer: https://t.me/mexopro
 
-Developer on Telegram: [@mexopro](https://t.me/mexopro)
+Mexo Browser is a lightweight browser for PC and Android, built by Mexo on
+the open-source [Obscura](https://github.com/h4ckf0r0day/obscura) browser
+engine (Apache-2.0, see `LICENSE` and `NOTICE`). The engine is written in
+Rust, runs JavaScript through V8, renders pages itself (no Chromium, no
+Android WebView), and speaks the Chrome DevTools Protocol (CDP), so
+Puppeteer/Playwright-style automation works against it.
 
-## Download
+## PC version
 
-Get the latest build from the [Releases page](https://github.com/mexoceo/Browser/releases):
+Two binaries:
 
-| Platform | File |
-| --- | --- |
-| Android | `Mexo-Browser-Android.apk` |
-| Windows | `Mexo-Browser-1.0.0-win-x64.exe` (installer) or the portable `.exe` |
-| macOS | `Mexo-Browser-1.0.0-mac-arm64.dmg` / `.zip` |
-
-> Windows and macOS builds are not code-signed yet, so Windows SmartScreen
-> ("More info" → "Run anyway") and macOS Gatekeeper (right-click → "Open")
-> will ask once before the first launch. This is normal for a new indie app.
-
-## Features
-
-- Tabs with a clean start page and shortcuts
-- Private browsing (Android incognito tabs, desktop private window)
-- Built-in ad and tracker blocking with a blocked counter
-- Bookmarks, history and downloads
-- Choice of search engine: DuckDuckGo, Google, Bing or Brave
-- Desktop/PC mode on Android, find in page and zoom on desktop
-- Dark and light themes
-- English interface everywhere
-- Developer section with the Telegram link inside the app
-
-## How it is built
-
-One repository, three platforms, one GitHub Actions run:
-
-- `android/` — the Android app (Kotlin). Pages render with the phone's
-  Chromium-based WebView engine.
-- `desktop/` — the Windows and macOS app (Electron). Pages render with the
-  Chromium engine bundled by Electron.
-- `.github/workflows/build-all.yml` — builds the Android APK, the Windows
-  installer and the macOS app together on every push, and publishes them to
-  GitHub Releases when a version tag (for example `v1.0.0`) is pushed.
-
-Mexo Browser is **not** a full Chromium fork: the complete Chromium source
-needs 100 GB+ of disk to build and cannot be built on free GitHub Actions
-runners. Instead, Mexo Browser uses the Chromium engine that already ships
-with Android WebView and Electron, with privacy defaults inspired by
-[Bare Browser](https://github.com/BareBrowser/bare-browser). That is what
-makes a real, downloadable release possible for everyone.
-
-## Build it yourself
-
-Android:
+- `mexo-browser` — the browser: fetch pages, serve a CDP endpoint,
+  screenshots, PDF, MCP server.
+- `mexo-browser-worker` — helper process used by parallel scraping.
+  Keep it next to `mexo-browser`.
 
 ```bash
-cd android
-base64 -d signing/release.keystore.b64 > release.keystore
-gradle assembleRelease
+# Fetch a page and print its title/text/html
+mexo-browser fetch https://example.com --dump text
+
+# Screenshot (render build)
+mexo-browser fetch https://example.com --screenshot page.png
+
+# Serve a CDP endpoint for Puppeteer / Playwright
+mexo-browser serve --port 9222
 ```
 
-Desktop:
+Build from source (Rust required):
 
 ```bash
-cd desktop
-npm install
-npm start            # run it
-npm run dist:win     # Windows installer (on Windows)
-npm run dist:mac     # macOS app (on macOS)
+./scripts/decode-fonts.sh   # fonts are stored as .b64 text in this repo
+cargo build --release -p obscura-cli --bins --features render
+# binaries: target/release/mexo-browser and mexo-browser-worker
 ```
 
-## Credits
+Linux, Windows and macOS binaries are built by GitHub Actions
+(`.github/workflows/mexo-browser.yml`).
 
-- [Chromium](https://www.chromium.org/) — the browser engine (BSD-style license)
-- [Bare Browser](https://github.com/BareBrowser/bare-browser) — privacy inspiration (BSD-3-Clause)
-- [Electron](https://www.electronjs.org/) — desktop runtime (MIT)
+## Android version
 
-Chromium is a trademark of Google LLC. Mexo Browser is independent of Google
-and the Chromium project.
+`android-app/` is a fresh Android app (package `com.mexo.browser`) written
+for this engine. It bundles the same Rust engine cross-compiled for
+`aarch64-linux-android`, runs it locally on the phone as a CDP server on
+localhost, and shows the rendered page with address bar, back / forward /
+reload, tap and scroll forwarding. It does **not** use Android WebView.
 
-## Developer
+Build (needs Rust, Android SDK + NDK, JDK 17):
 
-Made by **Mexo** — [t.me/mexopro](https://t.me/mexopro)
+```bash
+./scripts/build-android.sh          # engine -> android-app native lib
+cd android-app && ./gradlew assembleDebug   # or use a local Gradle 8.7+
+```
+
+## Engine notes
+
+- Internal crates keep their `obscura-*` names from the base engine.
+- The 10.6 MB color-emoji font and DejaVu fonts from the base engine
+  were dropped to keep the repo and APK small; Liberation is the system
+  fallback font and emoji render in fallback style.
+- Stealth/TLS-impersonation and WebGL are optional build features
+  (`--features stealth`, `--features native-webgl`) and are off in the
+  Android build.
+- More engine documentation is in `docs/`.
+
+## License
+
+Apache License 2.0 — see `LICENSE` and `NOTICE`. Mexo Browser is a
+derivative work of Obscura by h4ckf0r0day and contributors.
