@@ -29,7 +29,7 @@ jobs:
           targets: ${{ matrix.target }}
       - name: Decode bundled fonts (stored as .b64 text)
         shell: bash
-        run: ./scripts/decode-fonts.sh
+        run: bash scripts/decode-fonts.sh
       - name: Build Mexo Browser (render)
         run: cargo build --release --target ${{ matrix.target }} -p obscura-cli --bins --features render
       - name: Stage binaries
@@ -74,7 +74,7 @@ jobs:
       - name: Build engine for Android (V8 from source)
         env:
           V8_FROM_SOURCE: '1'
-        run: ./scripts/build-android.sh
+        run: bash scripts/build-android.sh
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14'
