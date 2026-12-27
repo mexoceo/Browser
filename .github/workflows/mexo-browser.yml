@@ -1,0 +1,87 @@
+name: Mexo Browser
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pc:
+    name: PC (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04, name: linux-x86_64 }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest, name: windows-x86_64 }
+          - { target: aarch64-apple-darwin, os: macos-latest, name: macos-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Decode bundled fonts (stored as .b64 text)
+        shell: bash
+        run: ./scripts/decode-fonts.sh
+      - name: Build Mexo Browser (render)
+        run: cargo build --release --target ${{ matrix.target }} -p obscura-cli --bins --features render
+      - name: Stage binaries
+        shell: bash
+        run: |
+          mkdir -p dist
+          BIN_DIR=target/${{ matrix.target }}/release
+          if [ -f "$BIN_DIR/mexo-browser.exe" ]; then
+            cp "$BIN_DIR/mexo-browser.exe" "$BIN_DIR/mexo-browser-worker.exe" dist/
+          else
+            cp "$BIN_DIR/mexo-browser" "$BIN_DIR/mexo-browser-worker" dist/
+          fi
+          cp README.md LICENSE NOTICE dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mexo-browser-${{ matrix.name }}
+          path: dist/
+
+  android:
+    name: Android APK (arm64)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android NDK
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "ndk;27.2.12479018" "platforms;android-36" "build-tools;36.0.0"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      # The v8 crate has no prebuilt Android archive, so V8 compiles from
+      # source here. This is the long step of the Android job.
+      - name: Build engine for Android (V8 from source)
+        env:
+          V8_FROM_SOURCE: '1'
+        run: ./scripts/build-android.sh
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14'
+      - name: Build debug APK
+        working-directory: android-app
+        run: gradle assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mexo-browser-android-apk
+          path: android-app/app/build/outputs/apk/debug/*.apk
