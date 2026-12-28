@@ -255,6 +255,62 @@ print("patched build.rs x86-flag filter")
 PYEOF2
     echo "Patched bindgen x86-flag filter in $brs"
   fi
+  # 5b. Run #14: -msse3 STILL reached libclang despite filtered_args
+  #     filter + exact BINDGEN_EXTRA_CLANG_ARGS. Source audit: GN args
+  #     are only -D defines (get_bindgen_args.py), build.rs clang_args
+  #     hardcoded clean, bindgen 0.72 adds only env extra args +
+  #     detected -isystem paths. Remaining entry points: clang_args
+  #     vec itself, bindgen include-path detection, lowercase
+  #     target-specific env variant (bindgen reads
+  #     BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android, script only
+  #     unset the uppercase form), and clang default config files.
+  #     Close all four: retain-filter clang_args too, disable
+  #     detect_include_paths, echo raw GN args + env, and
+  #     --no-default-config in BINDGEN_EXTRA_CLANG_ARGS below.
+  if ! grep -q 'mexo-x86-flag-filter-v2' "$brs"; then
+    python3 - "$brs" <<'PYEOF3'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = """  eprintln!("bindgen clang_args: {clang_args:?}");"""
+new = """  // mexo-x86-flag-filter-v2: filter clang_args vec too, echo raw inputs
+  let mut clang_args = clang_args;
+  if !is_x86_target {
+    clang_args.retain(|arg| {
+      let drop = arg.starts_with("-msse")
+        || arg.starts_with("-mavx")
+        || arg.starts_with("-march=x86")
+        || arg.starts_with("-mtune=x86")
+        || arg == "-m64"
+        || arg == "-m32"
+        || arg.starts_with("-mfpmath=")
+        || arg.starts_with("-mno-movbe")
+        || arg.contains("x86_64-unknown-linux")
+        || arg.contains("i386-unknown-linux");
+      if drop {
+        eprintln!("bindgen: dropping x86-only clang_arg for {target_arch}: {arg}");
+      }
+      !drop
+    });
+  }
+  eprintln!("bindgen raw GN args: {args:?}");
+  eprintln!(
+    "bindgen env BINDGEN_EXTRA_CLANG_ARGS={:?}",
+    env::var("BINDGEN_EXTRA_CLANG_ARGS")
+  );
+  eprintln!("bindgen clang_args: {clang_args:?}");"""
+assert old in s, "v1 echo anchor not found (v1 patch must run first)"
+s = s.replace(old, new, 1)
+old2 = """    .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))"""
+new2 = """    .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))
+    .detect_include_paths(false)"""
+assert old2 in s, "parse_callbacks anchor not found"
+s = s.replace(old2, new2, 1)
+open(p, "w").write(s)
+print("patched build.rs x86-flag filter v2")
+PYEOF3
+    echo "Patched bindgen x86-flag filter v2 in $brs"
+  fi
   seeded=1
 done
 if [ "$seeded" != 1 ]; then
@@ -293,7 +349,14 @@ SYSROOT="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$HOST_TAG/sysroot"
 # and this env var. Set it exactly, and clear target-specific variants
 # bindgen also reads.
 unset BINDGEN_EXTRA_CLANG_ARGS_AARCH64_LINUX_ANDROID BINDGEN_EXTRA_CLANG_ARGS_AARCH64 || true
-export BINDGEN_EXTRA_CLANG_ARGS="--target=${TARGET}29 --sysroot=$SYSROOT"
+# bindgen 0.72 get_target_dependent_env_var reads the RAW target and
+# underscore form with original case: BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android
+unset BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android BINDGEN_EXTRA_CLANG_ARGS_aarch64 || true
+unset 'BINDGEN_EXTRA_CLANG_ARGS_aarch64-linux-android' || true
+echo "bindgen env before set:"; env | grep -i bindgen || echo "  (none)"
+# --no-default-config: libclang must not load clang.cfg-style default
+# config files (run #14 -msse3 source unproven; this closes that door).
+export BINDGEN_EXTRA_CLANG_ARGS="--target=${TARGET}29 --sysroot=$SYSROOT --no-default-config"
 echo "BINDGEN_EXTRA_CLANG_ARGS=$BINDGEN_EXTRA_CLANG_ARGS"
 # Prefer newest system libclang if present (bindgen wants Clang 19+);
 # NDK r27c ships clang 18 and no libclang.so, so do not point there.
