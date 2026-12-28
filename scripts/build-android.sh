@@ -120,6 +120,52 @@ for v8dir in "$HOME"/.cargo/registry/src/*/v8-*; do
   [ -d "$tp/android_toolchain/ndk/toolchains/llvm/prebuilt/$HOST_TAG/sysroot" ] \
     && echo "  GN sysroot path resolves" \
     || echo "  WARNING: GN sysroot path does NOT resolve"
+  # --- GN-gen blockers in the crates.io v8 package (verified locally
+  # 2026-12-28 by running gn gen for aarch64-linux-android) ---
+  # 1. build/config/android/BUILD.gn:37 uses ${android_ndk_version},
+  #    but nothing in the crate declares it (upstream Chromium does),
+  #    so gn gen dies "Undefined identifier". GN_ARGS cannot fix an
+  #    undeclared arg; declare it next to android_ndk_root.
+  cfg="$v8dir/build/config/android/config.gni"
+  chmod u+w "$cfg" 2>/dev/null || true
+  if ! grep -q 'android_ndk_version =' "$cfg"; then
+    python3 - "$cfg" <<'PYEOF'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = '  android_ndk_root = "//third_party/android_toolchain/ndk"'
+new = old + '\n  declare_args() {\n    android_ndk_version = "r27c"\n  }'
+assert old in s, "android_ndk_root line not found in config.gni"
+open(p, 'w').write(s.replace(old, new, 1))
+PYEOF
+    echo "Declared android_ndk_version in $cfg"
+  fi
+  # 2. Cargo.toml excludes build/android/ except BUILD.gn files, but
+  #    //build/android:python_library targets read .pydeps files at
+  #    gn-gen time (pulled in via //v8/tools data_deps). Stub the six
+  #    files gn gen reads; they only feed test-runner python targets
+  #    that are never built for the engine.
+  for pydeps in \
+    build/android/pylib/results/presentation/test_results_presentation.pydeps \
+    build/android/devil_chromium.pydeps \
+    build/android/apk_operations.pydeps \
+    build/android/test_runner.pydeps \
+    build/android/test_wrapper/logdog_wrapper.pydeps \
+    build/android/resource_sizes.pydeps; do
+    if [ ! -f "$v8dir/$pydeps" ]; then
+      mkdir -p "$(dirname "$v8dir/$pydeps")"
+      : > "$v8dir/$pydeps"
+      echo "Stubbed missing $pydeps"
+    fi
+  done
+  # 3. Host (x64) toolchain asserts the amd64 Debian sysroot exists
+  #    (build/config/sysroot.gni) because use_sysroot=true; build.rs
+  #    only installs it for linux-arm64 / android-x64, not android
+  #    arm64. Install it the same way build.rs does.
+  if [ ! -d "$v8dir/build/linux/debian_bullseye_amd64-sysroot" ]; then
+    (cd "$v8dir" && python3 build/linux/sysroot_scripts/install-sysroot.py --arch=amd64)
+    echo "Installed amd64 host sysroot"
+  fi
   seeded=1
 done
 if [ "$seeded" != 1 ]; then
