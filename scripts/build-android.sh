@@ -203,6 +203,58 @@ PYEOF
       || { echo "ERROR: vendor seed failed, missing $seeded_file"; exit 1; }
   done
   echo "Vendor crates present: $(ls "$vendor" | wc -l) crates in $vendor"
+  # 5. Bindgen x86-flag filter (run #10: clang diagnosed error
+  #    unsupported option '-msse3' for target aarch64-linux-android29).
+  #    Host-toolchain x86 flags (build/config/compiler_cpu_abi.gn:58
+  #    -msse3, -m64, --target=x86_64-unknown-linux-gnu, -mfpmath=sse,
+  #    -march=*, -mno-movbe) must never reach libclang for the arm64
+  #    target. Patch build.rs build_binding() filtered_args to drop
+  #    them when CARGO_CFG_TARGET_ARCH is not x86/x86_64, and echo the
+  #    final args so the next log shows exactly what bindgen received.
+  brs="$v8dir/build.rs"
+  chmod u+w "$brs" 2>/dev/null || true
+  if ! grep -q 'mexo-x86-flag-filter' "$brs"; then
+    python3 - "$brs" <<'PYEOF2'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = """  let filtered_args: Vec<&str> = args
+    .iter()
+    .filter(|arg| {"""
+new = """  // mexo-x86-flag-filter: drop host x86-only flags for non-x86 targets
+  let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+  let is_x86_target = target_arch == "x86" || target_arch == "x86_64";
+  let filtered_args: Vec<&str> = args
+    .iter()
+    .filter(|arg| {
+      if !is_x86_target
+        && (arg.starts_with("-msse")
+          || arg.starts_with("-mavx")
+          || arg.starts_with("-march=x86")
+          || arg.starts_with("-mtune=x86")
+          || arg.as_str() == "-m64"
+          || arg.as_str() == "-m32"
+          || arg.starts_with("-mfpmath=")
+          || arg.starts_with("-mno-movbe")
+          || arg.contains("x86_64-unknown-linux")
+          || arg.contains("i386-unknown-linux"))
+      {
+        eprintln!("bindgen: dropping x86-only flag for {target_arch}: {arg}");
+        return false;
+      }"""
+assert old in s, "filtered_args anchor not found in v8 build.rs"
+s = s.replace(old, new, 1)
+old2 = """  let bindings = bindgen::Builder::default()"""
+new2 = """  eprintln!("bindgen clang_args: {clang_args:?}");
+  eprintln!("bindgen filtered_args: {filtered_args:?}");
+  let bindings = bindgen::Builder::default()"""
+assert old2 in s, "bindgen Builder anchor not found in v8 build.rs"
+s = s.replace(old2, new2, 1)
+open(p, "w").write(s)
+print("patched build.rs x86-flag filter")
+PYEOF2
+    echo "Patched bindgen x86-flag filter in $brs"
+  fi
   seeded=1
 done
 if [ "$seeded" != 1 ]; then
@@ -235,7 +287,13 @@ echo "cargo jobs=$JOBS (also forwarded to ninja for the V8 compile)"
 # BINDGEN_EXTRA_CLANG_ARGS, which bindgen appends to its clang args.
 SYSROOT="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$HOST_TAG/sysroot"
 [ -d "$SYSROOT/usr/include" ] || { echo "ERROR: NDK sysroot missing: $SYSROOT"; exit 1; }
-export BINDGEN_EXTRA_CLANG_ARGS="--target=${TARGET}29 --sysroot=$SYSROOT ${BINDGEN_EXTRA_CLANG_ARGS:-}"
+# Do NOT append inherited BINDGEN_EXTRA_CLANG_ARGS: run #10 bindgen died
+# on an x86-only flag (-msse3) with the aarch64 target, and the only
+# arg sources are GN defines (get_bindgen_args.py), build.rs clang_args,
+# and this env var. Set it exactly, and clear target-specific variants
+# bindgen also reads.
+unset BINDGEN_EXTRA_CLANG_ARGS_AARCH64_LINUX_ANDROID BINDGEN_EXTRA_CLANG_ARGS_AARCH64 || true
+export BINDGEN_EXTRA_CLANG_ARGS="--target=${TARGET}29 --sysroot=$SYSROOT"
 echo "BINDGEN_EXTRA_CLANG_ARGS=$BINDGEN_EXTRA_CLANG_ARGS"
 # Prefer newest system libclang if present (bindgen wants Clang 19+);
 # NDK r27c ships clang 18 and no libclang.so, so do not point there.
