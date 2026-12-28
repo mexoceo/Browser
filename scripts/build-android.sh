@@ -166,6 +166,43 @@ PYEOF
     (cd "$v8dir" && python3 build/linux/sysroot_scripts/install-sysroot.py --arch=amd64)
     echo "Installed amd64 host sysroot"
   fi
+
+  # 4. The crates.io v8 package does not ship
+  #    third_party/rust/chromium_crates_io/ at all (upstream
+  #    .gitignore excludes the vendored crates), but the GN graph
+  #    compiles 51 of those crates for the Temporal/ICU4X support
+  #    (957 vendor file inputs in the android arm64 graph, run #8
+  #    died on vendor/icu_calendar_data-v2/build.rs). Fetch exactly
+  #    that directory at the revision pinned in v8/DEPS
+  #    (third_party/rust) via a blob-filtered sparse clone of the
+  #    chromium/src/third_party/rust subrepo: ~220 MB, seconds.
+  vendor="$v8dir/third_party/rust/chromium_crates_io/vendor"
+  if [ ! -f "$vendor/icu_calendar_data-v2/build.rs" ]; then
+    rust_rev=$(grep -A1 "'third_party/rust':" "$v8dir/v8/DEPS" \
+      | grep -oE "[0-9a-f]{40}" | head -n 1)
+    [ -n "$rust_rev" ] || { echo "ERROR: third_party/rust revision not found in $v8dir/v8/DEPS"; exit 1; }
+    echo "Seeding chromium_crates_io vendor crates at $rust_rev"
+    chmod u+w "$v8dir/third_party/rust" 2>/dev/null || true
+    tmp_clone=$(mktemp -d -p "$PWD")  # not /tmp: may be small tmpfs
+    git clone --filter=blob:none --sparse --no-checkout \
+      https://chromium.googlesource.com/chromium/src/third_party/rust \
+      "$tmp_clone/rust"
+    git -C "$tmp_clone/rust" sparse-checkout set chromium_crates_io
+    git -C "$tmp_clone/rust" checkout -q "$rust_rev"
+    rm -rf "$v8dir/third_party/rust/chromium_crates_io"
+    mv "$tmp_clone/rust/chromium_crates_io" \
+       "$v8dir/third_party/rust/chromium_crates_io"
+    rm -rf "$tmp_clone"
+  fi
+  for seeded_file in \
+    "$vendor/icu_calendar_data-v2/build.rs" \
+    "$vendor/icu_locale_data-v2/build.rs" \
+    "$vendor/cxx-v1/src/cxx.cc" \
+    "$vendor/temporal_rs-v0_2/src/lib.rs"; do
+    [ -f "$seeded_file" ] \
+      || { echo "ERROR: vendor seed failed, missing $seeded_file"; exit 1; }
+  done
+  echo "Vendor crates present: $(ls "$vendor" | wc -l) crates in $vendor"
   seeded=1
 done
 if [ "$seeded" != 1 ]; then
