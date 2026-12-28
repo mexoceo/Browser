@@ -1,0 +1,26 @@
+[package]
+name = "mexo-browser-desktop"
+version = "1.0.0"
+edition = "2021"
+description = "Mexo Browser windowed desktop app (egui shell over the Obscura-based Mexo Browser engine)"
+license = "Apache-2.0"
+
+[[bin]]
+name = "MexoBrowser"
+path = "src/main.rs"
+
+[dependencies]
+# Native egui window. glow renderer only (no wgpu) to keep the binary small.
+# Page rendering is NOT done by a WebView: frames come from the engine's
+# CDP screencast, exactly like the Android shell.
+eframe = { version = "=0.38.1", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+serde_json = "=1.0.157"
+base64 = "=0.22.1"
+image = { version = "=0.25.10", default-features = false, features = ["jpeg"] }
+
+[profile.release]
+opt-level = 2
+strip = true
+
+# Standalone package: not part of the engine workspace above it.
+[workspace]
