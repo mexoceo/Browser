@@ -232,8 +232,8 @@ new = """  // mexo-x86-flag-filter: drop host x86-only flags for non-x86 targets
           || arg.starts_with("-mavx")
           || arg.starts_with("-march=x86")
           || arg.starts_with("-mtune=x86")
-          || arg == "-m64"
-          || arg == "-m32"
+          || **arg == *"-m64"
+          || **arg == *"-m32"
           || arg.starts_with("-mfpmath=")
           || arg.starts_with("-mno-movbe")
           || arg.contains("x86_64-unknown-linux")
