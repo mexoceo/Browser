@@ -227,6 +227,25 @@ if [ -z "$JOBS" ]; then
 fi
 echo "cargo jobs=$JOBS (also forwarded to ninja for the V8 compile)"
 
+# Bindgen (v8 build.rs build_binding) has no Android branch: it adds no
+# --sysroot for target_os=android, so libclang parses V8's libc++ headers
+# against the HOST glibc in /usr/include and dies on bits/wordsize.h
+# (multiarch header absent for aarch64 target). Reproduced locally with
+# clang 23; adding the NDK sysroot fixes the parse. Pass it through
+# BINDGEN_EXTRA_CLANG_ARGS, which bindgen appends to its clang args.
+SYSROOT="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$HOST_TAG/sysroot"
+[ -d "$SYSROOT/usr/include" ] || { echo "ERROR: NDK sysroot missing: $SYSROOT"; exit 1; }
+export BINDGEN_EXTRA_CLANG_ARGS="--target=${TARGET}29 --sysroot=$SYSROOT ${BINDGEN_EXTRA_CLANG_ARGS:-}"
+echo "BINDGEN_EXTRA_CLANG_ARGS=$BINDGEN_EXTRA_CLANG_ARGS"
+# Prefer newest system libclang if present (bindgen wants Clang 19+);
+# NDK r27c ships clang 18 and no libclang.so, so do not point there.
+if [ -z "${LIBCLANG_PATH:-}" ]; then
+  for d in /usr/lib/llvm-23/lib /usr/lib/llvm-22/lib /usr/lib/llvm-21/lib /usr/lib/llvm-20/lib /usr/lib/llvm-19/lib /usr/lib/llvm-18/lib /usr/lib/llvm-17/lib /usr/lib/llvm-16/lib /usr/lib/llvm-15/lib /usr/lib/llvm-14/lib; do
+    if ls "$d"/libclang.so* >/dev/null 2>&1; then export LIBCLANG_PATH="$d"; break; fi
+  done
+fi
+echo "LIBCLANG_PATH=${LIBCLANG_PATH:-<unset, bindgen default search>}"
+
 LOG="android-engine-build.log"
 set +e
 cargo build --release -vv -j "$JOBS" \
