@@ -31,12 +31,32 @@ export CXX_aarch64_linux_android="$TOOLCHAIN/${TARGET}${API}-clang++"
 export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
 export RANLIB_aarch64_linux_android="$TOOLCHAIN/llvm-ranlib"
 
+# --- Pre-flight diagnostics (run #5 failed with an unidentifiable panic;
+# print the exact environment so the next log is self-explaining) ---
+echo "== build-android pre-flight =="
+echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+echo "linker=$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"
+[ -x "$CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER" ] \
+  || { echo "ERROR: NDK clang wrapper not executable: $CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER"; exit 1; }
+[ -d "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$HOST_TAG/sysroot" ] \
+  || { echo "ERROR: NDK sysroot missing under $ANDROID_NDK_HOME"; exit 1; }
+command -v python3 >/dev/null || { echo "ERROR: python3 not on PATH (v8 build script needs it)"; exit 1; }
+command -v curl >/dev/null || { echo "ERROR: curl not on PATH (v8 build script needs it)"; exit 1; }
+command -v unzip >/dev/null || { echo "ERROR: unzip not on PATH (v8 build script needs it)"; exit 1; }
+command -v git >/dev/null || { echo "ERROR: git not on PATH (v8 build script clones android_platform/catapult)"; exit 1; }
+echo "python3=$(command -v python3) gn=$(command -v gn || echo absent) ninja=$(command -v ninja || echo absent)"
+df -h . | tail -n 1 || true
+nproc 2>/dev/null || true
+
 rustup target add "$TARGET"
 
 # V8 from source for Android. NOTE: do NOT disable i18n here
 # (v8_enable_i18n_support=false broke the inspector protocol
 # generation in CI).
 export V8_FROM_SOURCE="${V8_FROM_SOURCE:-1}"
+# Full backtrace if any build script panics, so the log names the
+# exact call site instead of a bare panic line.
+export RUST_BACKTRACE="${RUST_BACKTRACE:-1}"
 
 # The crates.io v8 package excludes third_party/icu/android/ and
 # third_party/icu/common/icudtl.dat (its Cargo.toml `exclude` list),
@@ -45,19 +65,102 @@ export V8_FROM_SOURCE="${V8_FROM_SOURCE:-1}"
 # flutter_desktop/icudtl.dat (same little-endian ICU data format,
 # trimmed locales). Seed it into the excluded locations before
 # building. Registry sources are read-only, so chmod first.
+#
+# Two more path mismatches in v8 150.4.0's Android support, bridged
+# here with symlinks into the registry copy (both verified against
+# the crate sources):
+#  1. build.rs downloads its own NDK r26c into third_party/android_ndk
+#     (skipped if .../bin/aarch64-linux-android24-clang++ already
+#     exists there), but the GN config (build/config/android/
+#     config.gni) points android_ndk_root at
+#     //third_party/android_toolchain/ndk and derives the compile
+#     sysroot from it (build/config/sysroot.gni). Nothing in the
+#     crate creates android_toolchain/ndk, so Android compiles get a
+#     nonexistent --sysroot. Symlink both locations to the real NDK
+#     ($ANDROID_NDK_HOME, r27c in CI): build.rs then skips its NDK
+#     download and GN's sysroot resolves to a real directory.
+#  2. (Seed above.) Fail loudly if no v8 registry copy is found or
+#     the seed does not land -- the old loop silently did nothing
+#     when the glob matched nothing.
 cargo fetch --locked 2>/dev/null || cargo fetch
-for icu in "$HOME"/.cargo/registry/src/*/v8-*/third_party/icu; do
+seeded=0
+for v8dir in "$HOME"/.cargo/registry/src/*/v8-*; do
+  icu="$v8dir/third_party/icu"
   [ -f "$icu/flutter_desktop/icudtl.dat" ] || continue
   chmod -R u+w "$icu" 2>/dev/null || true
   mkdir -p "$icu/android" "$icu/common"
   cp -f "$icu/flutter_desktop/icudtl.dat" "$icu/android/icudtl.dat"
   cp -f "$icu/flutter_desktop/icudtl.dat" "$icu/common/icudtl.dat"
-  echo "Seeded icudtl.dat into $icu/android and $icu/common"
+  src_size=$(wc -c < "$icu/flutter_desktop/icudtl.dat")
+  for seeded_file in "$icu/android/icudtl.dat" "$icu/common/icudtl.dat"; do
+    [ -f "$seeded_file" ] || { echo "ERROR: seed failed, missing $seeded_file"; exit 1; }
+    [ "$(wc -c < "$seeded_file")" = "$src_size" ] \
+      || { echo "ERROR: seed size mismatch for $seeded_file"; exit 1; }
+  done
+  echo "Seeded icudtl.dat ($src_size bytes) into $icu/android and $icu/common"
+
+  tp="$v8dir/third_party"
+  chmod u+w "$tp" 2>/dev/null || true
+  if [ ! -e "$tp/android_ndk" ]; then
+    ln -s "$ANDROID_NDK_HOME" "$tp/android_ndk" \
+      && echo "Linked $tp/android_ndk -> $ANDROID_NDK_HOME" \
+      || echo "WARNING: could not link $tp/android_ndk (build.rs will download its own NDK)"
+  fi
+  mkdir -p "$tp/android_toolchain" 2>/dev/null || true
+  if [ ! -e "$tp/android_toolchain/ndk" ]; then
+    ln -s "$ANDROID_NDK_HOME" "$tp/android_toolchain/ndk" \
+      && echo "Linked $tp/android_toolchain/ndk -> $ANDROID_NDK_HOME" \
+      || echo "WARNING: could not link $tp/android_toolchain/ndk (GN sysroot path will not resolve)"
+  fi
+  echo "NDK bridge check:"
+  ls -ld "$tp/android_ndk" "$tp/android_toolchain/ndk" 2>&1 || true
+  [ -x "$tp/android_ndk/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android24-clang++" ] \
+    && echo "  build.rs NDK probe file present (its r26c download will be skipped)" \
+    || echo "  WARNING: build.rs NDK probe file absent; it will download NDK r26c itself"
+  [ -d "$tp/android_toolchain/ndk/toolchains/llvm/prebuilt/$HOST_TAG/sysroot" ] \
+    && echo "  GN sysroot path resolves" \
+    || echo "  WARNING: GN sysroot path does NOT resolve"
+  seeded=1
 done
+if [ "$seeded" != 1 ]; then
+  echo "ERROR: no v8 crate copy with third_party/icu/flutter_desktop/icudtl.dat found under $HOME/.cargo/registry/src -- seed did NOT happen, refusing to build blind."
+  ls -d "$HOME"/.cargo/registry/src/*/v8-* 2>&1 || true
+  exit 1
+fi
+
+# The v8 build script derives its GN output dir by walking up from
+# Cargo's OUT_DIR: target/$TARGET/release/gn_out. Pre-create it (and
+# obj/) so no stage can die on a missing output directory.
+mkdir -p "target/$TARGET/release/gn_out/obj"
 
 # Render ON (screenshots/screencast), stealth + WebGL OFF for Android.
-cargo build --release -j "${CARGO_BUILD_JOBS:-2}" \
-  -p obscura-cli --bins --features render --target "$TARGET"
+# Jobs: cargo's -j is forwarded to ninja as NUM_JOBS by the v8 build
+# script, so -j2 would compile all of V8 with 2 jobs and risk the
+# CI timeout. Default to the machine's cores, capped at 4 (memory).
+JOBS="${CARGO_BUILD_JOBS:-}"
+if [ -z "$JOBS" ]; then
+  JOBS=$(nproc 2>/dev/null || echo 2)
+  [ "$JOBS" -gt 4 ] && JOBS=4
+fi
+echo "cargo jobs=$JOBS (also forwarded to ninja for the V8 compile)"
+
+LOG="android-engine-build.log"
+set +e
+cargo build --release -vv -j "$JOBS" \
+  -p obscura-cli --bins --features render --target "$TARGET" 2>&1 | tee "$LOG"
+status=${PIPESTATUS[0]}
+set -e
+if [ "$status" != 0 ]; then
+  echo "== cargo build FAILED with exit $status =="
+  echo "== last 300 lines of $LOG =="
+  tail -n 300 "$LOG" || true
+  echo "== gn_out state =="
+  ls -la "target/$TARGET/release/gn_out" 2>&1 | head -n 50 || true
+  [ -f "target/$TARGET/release/gn_out/args.gn" ] \
+    && { echo "-- args.gn --"; cat "target/$TARGET/release/gn_out/args.gn"; } || true
+  df -h . | tail -n 1 || true
+  exit "$status"
+fi
 
 OUT="android-app/app/src/main/jniLibs/arm64-v8a"
 mkdir -p "$OUT"
